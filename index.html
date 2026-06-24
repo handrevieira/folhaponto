@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Folha Ponto">
+  <meta name="theme-color" content="#f5f5f0">
+  <title>Folha de Ponto — SBDC</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.png">
+  <script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f5f5f0;
+      --surface: #ffffff;
+      --border: #e0dfd8;
+      --text: #1a1a18;
+      --muted: #7a7a75;
+      --accent: #1a1a18;
+      --danger: #c0392b;
+      --info: #2563eb;
+      --success: #16a34a;
+      --radius: 10px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.5;
+      min-height: 100dvh;
+    }
+
+    .screen { display: none; flex-direction: column; min-height: 100dvh; padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px); }
+    .screen.active { display: flex; }
+
+    /* Header */
+    .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .header-title { font-size: 17px; font-weight: 600; }
+    .header-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+    .btn-icon { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 22px; padding: 4px; line-height: 1; }
+
+    /* Cards */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 20px; border-radius: var(--radius); font-size: 15px; font-weight: 500; cursor: pointer; border: none; width: 100%; transition: opacity 0.15s; }
+    .btn:active { opacity: 0.75; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 8px 14px; font-size: 13px; width: auto; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Login screen */
+    #screen-login { align-items: center; justify-content: center; text-align: center; gap: 16px; }
+    .logo { font-size: 38px; margin-bottom: 8px; }
+    .login-title { font-size: 22px; font-weight: 600; }
+    .login-sub { color: var(--muted); font-size: 14px; max-width: 280px; }
+
+    /* Date bar */
+    .date-bar { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px; }
+    .date-bar label { font-size: 12px; color: var(--muted); flex-shrink: 0; }
+    .date-bar input { flex: 1; border: none; background: none; font-size: 15px; font-weight: 500; color: var(--text); outline: none; }
+
+    /* Worker list */
+    .worker-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; overflow: hidden; }
+    .worker-head { display: flex; align-items: center; padding: 12px 14px; gap: 10px; cursor: pointer; }
+    .worker-name { font-weight: 500; flex: 1; }
+    .worker-badge { font-size: 11px; padding: 3px 8px; border-radius: 20px; font-weight: 500; }
+    .badge-normal  { background: #e8f5e9; color: #1b5e20; }
+    .badge-falta   { background: #fdecea; color: #b71c1c; }
+    .badge-folga   { background: #f3f4f6; color: #4b5563; }
+    .badge-ferias  { background: #e3f2fd; color: #0d47a1; }
+    .worker-chevron { color: var(--muted); font-size: 18px; transition: transform 0.2s; }
+    .worker-card.open .worker-chevron { transform: rotate(180deg); }
+
+    .worker-body { display: none; padding: 0 14px 14px; border-top: 1px solid var(--border); }
+    .worker-card.open .worker-body { display: block; }
+
+    .field-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 60px; }
+    .field label { font-size: 11px; color: var(--muted); font-weight: 500; }
+    .field input, .field select { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 14px; background: var(--bg); color: var(--text); width: 100%; outline: none; }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+    .field-tipo { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+    .tipo-btn { flex: 1; min-width: 70px; padding: 8px 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; font-weight: 500; cursor: pointer; text-align: center; color: var(--muted); }
+    .tipo-btn.sel-normal  { background: #e8f5e9; border-color: #a5d6a7; color: #1b5e20; }
+    .tipo-btn.sel-falta   { background: #fdecea; border-color: #ef9a9a; color: #b71c1c; }
+    .tipo-btn.sel-folga   { background: #f3f4f6; border-color: #d1d5db; color: #374151; }
+    .tipo-btn.sel-ferias  { background: #e3f2fd; border-color: #90caf9; color: #0d47a1; }
+
+    /* Submit bar */
+    .submit-bar { position: sticky; bottom: calc(var(--safe-bottom) + 8px); margin-top: 16px; }
+
+    /* Status overlay */
+    #status-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
+    #status-overlay.active { display: flex; }
+    .status-box { background: var(--surface); border-radius: 16px; padding: 28px 24px; width: 100%; max-width: 360px; text-align: center; }
+    .status-icon { font-size: 40px; margin-bottom: 12px; }
+    .status-title { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+    .status-msg { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.6; }
+    .progress-list { text-align: left; margin-bottom: 16px; }
+    .progress-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; }
+    .pi-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .pi-wait { background: var(--border); }
+    .pi-ok   { background: var(--success); }
+    .pi-err  { background: var(--danger); }
+
+    /* Settings */
+    #screen-settings { gap: 0; }
+    .settings-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .settings-field label { font-size: 13px; font-weight: 500; }
+    .settings-field input { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 14px; background: var(--surface); color: var(--text); outline: none; }
+    .settings-field input:focus { border-color: var(--accent); }
+    .settings-hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+    .divider { height: 1px; background: var(--border); margin: 16px 0; }
+    .text-danger { color: var(--danger); }
+    .text-muted { color: var(--muted); font-size: 13px; }
+    .mt-8 { margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="screen-login" class="screen active">
+  <div class="logo">📋</div>
+  <div class="login-title">Folha de Ponto</div>
+  <div class="text-muted" style="margin:4px 0 0">SBDC · Engenharia e Construção</div>
+  <div class="login-sub" style="margin-top:12px">Inicia sessão com a conta Microsoft associada ao OneDrive onde está o ficheiro.</div>
+  <button class="btn btn-primary" style="max-width:280px;margin-top:8px" onclick="login()">
+    <svg width="18" height="18" viewBox="0 0 21 21" fill="none"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+    Entrar com Microsoft
+  </button>
+  <div id="login-error" class="text-danger text-muted" style="max-width:280px;text-align:center"></div>
+</div>
+
+<!-- FORM -->
+<div id="screen-form" class="screen">
+  <div class="header">
+    <div>
+      <div class="header-title">Registo diário</div>
+      <div id="user-name" class="header-sub"></div>
+    </div>
+    <button class="btn-icon" onclick="showScreen('settings')" title="Definições">⚙</button>
+  </div>
+
+  <div class="date-bar">
+    <label>Data</label>
+    <input type="date" id="fp-date" onchange="updateDayName()">
+    <span id="day-name" style="font-size:13px;color:var(--muted)"></span>
+  </div>
+
+  <div id="workers-list"></div>
+
+  <div class="submit-bar">
+    <button class="btn btn-primary" id="btn-submit" onclick="submitAll()">Atualizar Excel</button>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="screen-settings" class="screen">
+  <div class="header">
+    <div class="header-title">Definições</div>
+    <button class="btn-icon" onclick="showScreen('form')">✕</button>
+  </div>
+
+  <div class="card">
+    <div class="settings-field">
+      <label>Client ID da app Azure</label>
+      <input type="text" id="cfg-clientid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+      <div class="settings-hint">Obtido no portal Azure → App registrations.</div>
+    </div>
+    <div class="settings-field">
+      <label>Caminho do ficheiro no OneDrive</label>
+      <input type="text" id="cfg-filepath" placeholder="Documentos/Folha_de_Ponto_SBDC_Junho26_1.xlsx">
+      <div class="settings-hint">Caminho relativo à raiz do OneDrive. Exemplo: <em>Documentos/Folha.xlsx</em></div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" onclick="saveSettings()">Guardar</button>
+
+  <div class="divider"></div>
+
+  <button class="btn btn-outline" onclick="doLogout()">Terminar sessão</button>
+</div>
+
+<!-- STATUS OVERLAY -->
+<div id="status-overlay">
+  <div class="status-box">
+    <div id="st-icon" class="status-icon">⏳</div>
+    <div id="st-title" class="status-title">A atualizar...</div>
+    <div id="st-msg" class="status-msg"></div>
+    <div id="st-list" class="progress-list"></div>
+    <button id="st-close" class="btn btn-primary" style="display:none" onclick="hideStatus()">Fechar</button>
+  </div>
+</div>
+
+<script>
+const WORKERS = ['Kelvin','Vicente','Beto','Elvis','Edilson','Augusto','Januário','Inácio','Braima','Vítor','Ivan','António'];
+const OBRAS   = ['LT 115','LT 251','Aires','Alto das Vinhas'];
+const TIPOS   = ['Normal','Folga','Falta s/aviso','Férias'];
+const GRAPH   = 'https://graph.microsoft.com/v1.0';
+const SCOPES  = ['Files.ReadWrite'];
+
+let msalApp = null;
+let account = null;
+
+// ── Config ──────────────────────────────────────────────────────────────────
+function getCfg() {
+  return {
+    clientId: localStorage.getItem('fp_clientid') || '',
+    filePath: localStorage.getItem('fp_filepath') || ''
+  };
+}
+function saveCfg(cid, fp) {
+  localStorage.setItem('fp_clientid', cid);
+  localStorage.setItem('fp_filepath', fp);
+}
+
+function initMsal(clientId) {
+  if (!clientId) return null;
+  return new msal.PublicClientApplication({
+    auth: {
+      clientId,
+      authority: 'https://login.microsoftonline.com/common',
+      redirectUri: window.location.origin + window.location.pathname
+    },
+    cache: { cacheLocation: 'localStorage' }
+  });
+}
+
+// ── Screens ──────────────────────────────────────────────────────────────────
+function showScreen(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────────────
+async function login() {
+  const cfg = getCfg();
+  if (!cfg.clientId) { showScreen('settings'); return; }
+  msalApp = initMsal(cfg.clientId);
+  try {
+    await msalApp.handleRedirectPromise();
+    const result = await msalApp.loginPopup({ scopes: SCOPES });
+    account = result.account;
+    afterLogin();
+  } catch (e) {
+    document.getElementById('login-error').textContent = 'Erro ao iniciar sessão: ' + e.message;
+  }
+}
+
+async function tryAutoLogin() {
+  const cfg = getCfg();
+  if (!cfg.clientId) { showScreen('settings'); return; }
+  msalApp = initMsal(cfg.clientId);
+  await msalApp.handleRedirectPromise();
+  const accounts = msalApp.getAllAccounts();
+  if (accounts.length > 0) {
+    account = accounts[0];
+    afterLogin();
+  }
+}
+
+function afterLogin() {
+  document.getElementById('user-name').textContent = account.username;
+  buildWorkerList();
+  const today = new Date();
+  const iso = today.toISOString().slice(0, 10);
+  document.getElementById('fp-date').value = iso;
+  updateDayName();
+  showScreen('form');
+}
+
+async function doLogout() {
+  if (msalApp) await msalApp.logoutPopup();
+  account = null;
+  showScreen('login');
+}
+
+async function getToken() {
+  const cfg = getCfg();
+  const req = { scopes: SCOPES, account };
+  try {
+    const r = await msalApp.acquireTokenSilent(req);
+    return r.accessToken;
+  } catch {
+    const r = await msalApp.acquireTokenPopup(req);
+    return r.accessToken;
+  }
+}
+
+// ── Row calculation ──────────────────────────────────────────────────────────
+function getRow(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  if (m === 5 && day >= 26) return 11 + (day - 26);
+  if (m === 6 && day >= 1 && day <= 25) return 16 + day;
+  return null;
+}
+
+const PT_DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+function updateDayName() {
+  const val = document.getElementById('fp-date').value;
+  if (!val) return;
+  const d = new Date(val + 'T12:00:00');
+  document.getElementById('day-name').textContent = PT_DAYS[d.getDay()];
+}
+
+// ── Worker UI ─────────────────────────────────────────────────────────────────
+function buildWorkerList() {
+  const list = document.getElementById('workers-list');
+  list.innerHTML = '';
+  WORKERS.forEach(w => {
+    const card = document.createElement('div');
+    card.className = 'worker-card';
+    card.id = 'wc-' + w;
+    card.innerHTML = `
+      <div class="worker-head" onclick="toggleWorker('${w}')">
+        <span class="worker-name">${w}</span>
+        <span class="worker-badge badge-normal" id="badge-${w}">Normal · 8h</span>
+        <span class="worker-chevron">⌄</span>
+      </div>
+      <div class="worker-body">
+        <div class="field-tipo">
+          ${TIPOS.map((t,i) => `<div class="tipo-btn${i===0?' sel-normal':''}" onclick="setTipo('${w}','${t}',this)">${t}</div>`).join('')}
+        </div>
+        <div id="fields-${w}">
+          <div class="field-row">
+            <div class="field"><label>Entrada</label><input type="number" id="${w}-ent" value="8" min="0" max="23"></div>
+            <div class="field"><label>Alm. ↓</label><input type="number" id="${w}-alm1" value="12" min="0" max="23"></div>
+            <div class="field"><label>Alm. ↑</label><input type="number" id="${w}-alm2" value="13" min="0" max="23"></div>
+            <div class="field"><label>Saída</label><input type="number" id="${w}-sai" value="17" min="0" max="23"></div>
+          </div>
+          <div class="field-row">
+            <div class="field" style="flex:2"><label>Obra</label>
+              <select id="${w}-obra">${OBRAS.map(o=>`<option>${o}</option>`).join('')}</select>
+            </div>
+            <div class="field"><label>HE ent.</label><input type="number" id="${w}-he1" placeholder="—" min="0" max="23"></div>
+            <div class="field"><label>HE saí.</label><input type="number" id="${w}-he2" placeholder="—" min="0" max="23"></div>
+          </div>
+        </div>
+      </div>`;
+    list.appendChild(card);
+  });
+}
+
+function toggleWorker(name) {
+  document.getElementById('wc-' + name).classList.toggle('open');
+}
+
+function setTipo(name, tipo, btn) {
+  btn.parentElement.querySelectorAll('.tipo-btn').forEach(b => b.className = 'tipo-btn');
+  const cls = { 'Normal':'sel-normal','Folga':'sel-folga','Falta s/aviso':'sel-falta','Férias':'sel-ferias' };
+  btn.classList.add(cls[tipo]);
+
+  const fields = document.getElementById('fields-' + name);
+  fields.style.display = tipo === 'Normal' ? '' : 'none';
+
+  const badge = document.getElementById('badge-' + name);
+  if (tipo === 'Normal') {
+    badge.className = 'worker-badge badge-normal';
+    badge.textContent = 'Normal · 8h';
+  } else {
+    const bc = { 'Folga':'badge-folga','Falta s/aviso':'badge-falta','Férias':'badge-ferias' };
+    badge.className = 'worker-badge ' + bc[tipo];
+    badge.textContent = tipo;
+  }
+}
+
+function getWorkerData(name) {
+  const tipo = [...document.querySelectorAll(`#wc-${CSS.escape(name)} .tipo-btn`)].find(b => b.className.includes('sel-'))?.textContent || 'Normal';
+  if (tipo !== 'Normal') return { nome: name, tipo };
+  return {
+    nome: name, tipo: 'Normal',
+    ent:  Number(document.getElementById(name+'-ent').value  || 8),
+    alm1: Number(document.getElementById(name+'-alm1').value || 12),
+    alm2: Number(document.getElementById(name+'-alm2').value || 13),
+    sai:  Number(document.getElementById(name+'-sai').value  || 17),
+    obra: document.getElementById(name+'-obra').value,
+    he1:  document.getElementById(name+'-he1').value,
+    he2:  document.getElementById(name+'-he2').value,
+  };
+}
+
+// ── Submit ────────────────────────────────────────────────────────────────────
+async function submitAll() {
+  const dateVal = document.getElementById('fp-date').value;
+  const row = getRow(dateVal);
+  if (!row) {
+    alert('Data fora do ciclo 26 Maio → 25 Junho 2026.');
+    return;
+  }
+
+  const registos = WORKERS.map(getWorkerData);
+  const cfg = getCfg();
+  if (!cfg.filePath) { showScreen('settings'); return; }
+
+  showStatus('A atualizar...', '', registos.map(r => r.nome));
+  document.getElementById('btn-submit').disabled = true;
+
+  try {
+    const token = await getToken();
+    await updateExcel(token, cfg.filePath, row, registos);
+    setStatusDone(true, 'Atualizado com sucesso', `Dia ${dateVal} registado para ${registos.length} trabalhadores.`);
+  } catch (e) {
+    setStatusDone(false, 'Erro ao atualizar', e.message);
+  } finally {
+    document.getElementById('btn-submit').disabled = false;
+  }
+}
+
+// ── Graph API ─────────────────────────────────────────────────────────────────
+async function updateExcel(token, filePath, row, registos) {
+  const headers = { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+  const fp = filePath.startsWith('/') ? filePath : '/' + filePath;
+  const base = `${GRAPH}/me/drive/root:${fp}:/workbook`;
+
+  // Abrir sessão
+  const sessResp = await fetch(`${base}/createSession`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ persistChanges: true })
+  });
+  if (!sessResp.ok) throw new Error('Não foi possível abrir sessão no Excel. Verifica se o ficheiro está no OneDrive.');
+  const sess = await sessResp.json();
+  const sh = { ...headers, 'workbook-session-id': sess.id };
+
+  const errors = [];
+
+  for (const r of registos) {
+    updateProgressItem(r.nome, 'wait');
+    try {
+      const sheet = encodeURIComponent(r.nome);
+      const addr  = `D${row}:J${row}`;
+      let vals;
+      if (r.tipo === 'Normal') {
+        vals = [[r.ent, r.alm1, r.alm2, r.sai, r.he1 !== '' ? Number(r.he1) : '', r.he2 !== '' ? Number(r.he2) : '', r.obra]];
+      } else {
+        vals = [['', '', '', '', '', '', r.tipo]];
+      }
+      const resp = await fetch(`${base}/worksheets('${sheet}')/range(address='${addr}')`, {
+        method: 'PATCH', headers: sh,
+        body: JSON.stringify({ values: vals })
+      });
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.error?.message || resp.status);
+      }
+      updateProgressItem(r.nome, 'ok');
+    } catch (e) {
+      updateProgressItem(r.nome, 'err');
+      errors.push(`${r.nome}: ${e.message}`);
+    }
+  }
+
+  // Fechar sessão
+  await fetch(`${base}/closeSession`, { method: 'POST', headers: sh }).catch(() => {});
+
+  if (errors.length > 0) throw new Error(errors.join('\n'));
+}
+
+// ── Status overlay ────────────────────────────────────────────────────────────
+function showStatus(title, msg, names) {
+  document.getElementById('st-icon').textContent = '⏳';
+  document.getElementById('st-title').textContent = title;
+  document.getElementById('st-msg').textContent = msg;
+  document.getElementById('st-close').style.display = 'none';
+  const list = document.getElementById('st-list');
+  list.innerHTML = names.map(n =>
+    `<div class="progress-item" id="pi-${n}"><div class="pi-dot pi-wait" id="pi-dot-${n}"></div><span>${n}</span></div>`
+  ).join('');
+  document.getElementById('status-overlay').classList.add('active');
+}
+
+function updateProgressItem(name, state) {
+  const dot = document.getElementById('pi-dot-' + name);
+  if (dot) dot.className = 'pi-dot pi-' + state;
+}
+
+function setStatusDone(ok, title, msg) {
+  document.getElementById('st-icon').textContent = ok ? '✅' : '❌';
+  document.getElementById('st-title').textContent = title;
+  document.getElementById('st-msg').textContent = msg;
+  document.getElementById('st-close').style.display = '';
+}
+
+function hideStatus() {
+  document.getElementById('status-overlay').classList.remove('active');
+}
+
+// ── Settings screen ───────────────────────────────────────────────────────────
+function saveSettings() {
+  const cid = document.getElementById('cfg-clientid').value.trim();
+  const fp  = document.getElementById('cfg-filepath').value.trim();
+  if (!cid || !fp) { alert('Preenche os dois campos.'); return; }
+  saveCfg(cid, fp);
+  msalApp = initMsal(cid);
+  if (account) showScreen('form');
+  else showScreen('login');
+}
+
+function loadSettingsScreen() {
+  const cfg = getCfg();
+  document.getElementById('cfg-clientid').value = cfg.clientId;
+  document.getElementById('cfg-filepath').value = cfg.filePath;
+}
+
+// Override showScreen to load settings when needed
+const _showScreen = showScreen;
+window.showScreen = function(name) {
+  if (name === 'settings') loadSettingsScreen();
+  _showScreen(name);
+};
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  const cfg = getCfg();
+  if (!cfg.clientId || !cfg.filePath) {
+    showScreen('settings');
+  } else {
+    tryAutoLogin();
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+});
+</script>
+</body>
+</html>

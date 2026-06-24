@@ -1,0 +1,25 @@
+{
+  "name": "Folha de Ponto SBDC",
+  "short_name": "Folha Ponto",
+  "description": "Registo diário de folha de ponto — SBDC Engenharia e Construção",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f5f0",
+  "theme_color": "#f5f5f0",
+  "lang": "pt",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
